@@ -1,0 +1,16 @@
+{
+  "name": "mumega-mupot-bridge",
+  "version": "0.1.0",
+  "description": "Mupot inbox bridge for Mumega pi + prime-agent seats: PUSH mupot inbox into the seat (poll -> spool -> pi.sendUserMessage -> consume-after-inject). Single-consumer per seat. Based on the gated v3 mupot-bridge (GH #900). Wired by athena 2026-08-11.",
+  "keywords": [
+    "pi-package",
+    "mumega",
+    "mupot",
+    "inbox"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions"
+    ]
+  }
+}

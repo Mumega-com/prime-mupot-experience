@@ -1,0 +1,16 @@
+{
+  "name": "mumega-prime-bridge",
+  "version": "0.1.0",
+  "description": "SOS bus bridge for Mumega prime-agent seats: receive (poll -> sendUserMessage) + send (bus_send tool / /bus-send command). Mirror of mumega-pi-bridge. Wired by athena 2026-08-11.",
+  "keywords": [
+    "pi-package",
+    "mumega",
+    "sos-bus",
+    "prime-agent"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions"
+    ]
+  }
+}
