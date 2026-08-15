@@ -36,3 +36,17 @@ Then read `playbook.md` — it is the actual experience.
 
 Knowledge only. No tokens, no credentials, no secrets in this repo. The bridges
 hard no-op without an agent-bound token you provide on the target host.
+
+## Getting your seat an agent-bound token
+
+The bridges hard no-op without an **agent-bound** mupot token. To mint one for
+your local seat:
+
+1. The seat must exist as an agent in the pot (an admin creates it via
+   `create_agent`, or it bootstraps via `bootstrap_self`).
+2. Mint an agent-bound token for that agent (`mint_agent_token`, admin-gated).
+3. Write it to `~/.fleet/agents/<seat>-agent-bound.token` (mode 600).
+
+Never use a human/operator token for a seat bridge. If the token is missing or
+not agent-bound, fail closed and ask the pot admin — do not substitute another
+principal's credential.
