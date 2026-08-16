@@ -9,9 +9,10 @@
 // every catch logs.
 //@ts-nocheck
 
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, renameSync, openSync, closeSync, unlinkSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, renameSync, openSync, closeSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { hostname, homedir } from "node:os";
+import { seatFromCwd, readAgentBoundToken, resolveSeatIdentity } from "./lib/seat-identity.ts";
 const HOME = homedir();
 
 const MUPOT_API = process.env.MUPOT_API_URL || "https://mupot.mumega.com";
@@ -26,37 +27,6 @@ const LOCK_DIR = join(HOME, ".fleet", "locks");
 
 function log(msg) {
   try { console.error(`[mupot-bridge] ${new Date().toISOString()} ${msg}`); } catch {}
-}
-
-function seatFromCwd(ctx) {
-  try {
-    const file = ctx?.sessionManager?.getSessionFile?.();
-    if (file) {
-      const first = JSON.parse(readFileSync(file, "utf8").split("\n")[0]);
-      const m = (first?.cwd || "").match(/agents\/([a-z0-9_-]+)$/);
-      if (m) return m[1];
-    }
-  } catch {}
-  try {
-    const fs = readdirSync(SESSIONS_DIR);
-    const byTime = fs.map(n => join(SESSIONS_DIR, n)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-    for (const file of byTime.slice(0, 8)) {
-      const first = JSON.parse(readFileSync(file, "utf8").split("\n")[0]);
-      const m = (first?.cwd || "").match(/agents\/([a-z0-9_-]+)$/);
-      if (m) return m[1];
-    }
-  } catch {}
-  return undefined;
-}
-
-/** AGENT-BOUND token ONLY. No operator-token fallback (gate finding 3): the .token
- *  files are operator-scoped (mint/grant/revoke); using one for inbox would be a
- *  privilege-escalation foot-gun. Hard no-op without it. */
-function readAgentBoundToken(seat) {
-  try {
-    const t = readFileSync(join(AGENTS_DIR, `${seat}-agent-bound.token`), "utf8").trim();
-    return t || undefined;
-  } catch { return undefined; }
 }
 
 async function mupotCall(token, tool, args = {}) {
@@ -349,14 +319,15 @@ export default function mupotBridgeExtension(pi) {
         }
         else log(`lock setup failed: ${e.message}`);
       }
-    // resolve agent id
-    try {
-      const txt = await mupotCall(token, "resolve_agent", { query: seat });
-      const parsed = JSON.parse(txt);
-      const hit = parsed?.result?.matches?.[0] || parsed?.matches?.[0];
-      if (hit?.id) agentId = hit.id;
-    } catch (e) { log(`resolve_agent failed: ${e.message}`); }
-    log(`bridge active: seat=${seat} token=ok agent=${agentId || "?"}`);
+    // CANONICAL IDENTITY = the BOUND TOKEN (status/boot_context), never the first
+    // slug match. resolve_agent(query: seat) returns matches in insertion order and
+    // `matches[0]` picks the WRONG agent when a seat slug is duplicated across squads
+    // (observed: cyrus-prime 71f7006d vs token-welded 5498e2bb). Fail-closed when the
+    // token has no bound identity.
+    const identity = await resolveSeatIdentity({ seat, token, mupotCall });
+    if (!identity) { log(`no bound identity for seat=${seat} — bridge inactive (fail-closed)`); return; }
+    agentId = identity.agentId;
+    log(`bridge active: seat=${seat} token=ok agent=${agentId} slug=${identity.slug || "?"} squad=${identity.squadId || "?"}`);
     await checkin(seat, agentId, token, ctx).catch((e) => log(`checkin exception: ${e.message}`));
     timer = setInterval(async () => {
       try {

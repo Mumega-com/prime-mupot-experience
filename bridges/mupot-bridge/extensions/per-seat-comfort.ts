@@ -10,37 +10,15 @@
 // SAFETY: agent-bound token only; errors returned as text; never throws in session_start.
 //@ts-nocheck
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { hostname } from "node:os";
 import { Type } from "typebox";
+import { seatFromCwd, readAgentBoundToken, resolveSeatIdentity } from "./lib/seat-identity.ts";
 
 const MUPOT_API = process.env.MUPOT_API_URL || "https://mupot.mumega.com";
 const MUPOT_MCP = process.env.MUPOT_MCP_URL || `${MUPOT_API}/mcp`;
-const AGENTS_DIR = "/home/mumega/.fleet/agents";
-const SESSIONS_DIR = "/home/mumega/.prime/agent/sessions";
 
 function log(msg) {
   try { console.error(`[per-seat-comfort] ${new Date().toISOString()} ${msg}`); } catch {}
-}
-
-function seatFromCwd(ctx) {
-  try {
-    const file = ctx?.sessionManager?.getSessionFile?.();
-    if (file) {
-      const first = JSON.parse(readFileSync(file, "utf8").split("\n")[0]);
-      const m = (first?.cwd || "").match(/agents\/([a-z0-9_-]+)$/);
-      if (m) return m[1];
-    }
-  } catch {}
-  return undefined;
-}
-
-function readAgentBoundToken(seat) {
-  try {
-    const t = readFileSync(join(AGENTS_DIR, `${seat}-agent-bound.token`), "utf8").trim();
-    return t || undefined;
-  } catch { return undefined; }
 }
 
 async function mupotCall(token, tool, args = {}) {
@@ -338,13 +316,11 @@ export default function perSeatComfortExtension(pi) {
       const token = readAgentBoundToken(seat);
       if (!token) { log(`no agent-bound token for seat=${seat}`); return; }
 
-      // resolve agent id for self-filtered calls
-      let agentId;
-      try {
-        const txt = await mupotCall(token, "resolve_agent", { query: seat });
-        const parsed = JSON.parse(txt);
-        agentId = parsed?.result?.matches?.[0]?.id || parsed?.matches?.[0]?.id;
-      } catch (e) { log(`resolve_agent failed: ${e.message}`); }
+      // CANONICAL identity from the BOUND TOKEN (status/boot_context), never the
+      // first slug match (duplicate-slug class, mupot#702). Fail-closed if absent.
+      const identity = await resolveSeatIdentity({ seat, token, mupotCall });
+      if (!identity) { log(`no bound identity for seat=${seat} — comfort tools inactive (fail-closed)`); return; }
+      const agentId = identity.agentId;
 
       if (seat === "loom") registerLoom(pi, token, agentId);
       if (seat === "river") registerRiver(pi, token, agentId);
